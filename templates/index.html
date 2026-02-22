@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>IPTV Player</title>
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: system-ui;
+            background: #000;
+            color: #fff;
+            overflow: hidden;
+        }
+
+        .container {
+            display: flex;
+            height: 100vh;
+        }
+
+        .video-container {
+            flex: 1;
+            position: relative;
+            background: #000;
+        }
+
+        .sidebar {
+            width: 350px;
+            background: #1a1a1a;
+            display: flex;
+            flex-direction: column;
+            transition: transform 0.3s;
+        }
+
+        .sidebar.hidden {
+            transform: translateX(350px);
+        }
+
+        video {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+        }
+
+        .controls {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: linear-gradient(transparent, rgba(0, 0, 0, 0.8));
+            padding: 20px;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .btn {
+            background: #fff;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+
+        .btn:hover {
+            background: #ddd;
+        }
+
+        .search {
+            padding: 15px;
+            border-bottom: 1px solid #333;
+        }
+
+        .search input {
+            width: 100%;
+            padding: 10px;
+            background: #2a2a2a;
+            border: none;
+            color: #fff;
+            border-radius: 5px;
+        }
+
+        .tabs {
+            display: flex;
+            border-bottom: 1px solid #333;
+        }
+
+        .tab {
+            flex: 1;
+            padding: 15px;
+            text-align: center;
+            cursor: pointer;
+            background: #1a1a1a;
+            border: none;
+            color: #fff;
+        }
+
+        .tab.active {
+            background: #2a2a2a;
+        }
+
+        .channels {
+            flex: 1;
+            overflow-y: auto;
+        }
+
+        .channel {
+            padding: 12px 15px;
+            border-bottom: 1px solid #333;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .channel:hover {
+            background: #2a2a2a;
+        }
+
+        .channel.active {
+            background: #3a3a3a;
+        }
+
+        .channel img {
+            width: 40px;
+            height: 40px;
+            object-fit: contain;
+        }
+
+        .channel-info {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .channel-name {
+            font-size: 14px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .channel-res {
+            font-size: 11px;
+            color: #888;
+        }
+
+        .fav-btn {
+            background: none;
+            border: none;
+            color: #888;
+            cursor: pointer;
+            font-size: 20px;
+        }
+
+        .fav-btn.active {
+            color: #ff0;
+        }
+
+        .info-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 15px;
+            border-radius: 5px;
+            max-width: 400px;
+        }
+
+        .info-panel.hidden {
+            display: none;
+        }
+
+        .loader {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #fff;
+            font-size: 20px;
+        }
+
+        .load-m3u {
+            padding: 15px;
+        }
+
+        .load-m3u input {
+            width: 100%;
+            padding: 10px;
+            background: #2a2a2a;
+            border: none;
+            color: #fff;
+            border-radius: 5px;
+            margin-bottom: 10px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <div class="video-container">
+            <video id="video"></video>
+            <div id="loader" class="loader hidden" style="display: none;">Loading...</div>
+            <div id="info" class="info-panel hidden">
+                <div id="info-content"></div>
+            </div>
+            <div class="controls">
+                <button class="btn" onclick="toggleSidebar()">☰</button>
+                <button class="btn" id="pause-btn" onclick="togglePause()">⏸</button>
+                <button class="btn" onclick="toggleFullscreen()">⛶</button>
+                <button class="btn" onclick="toggleInfo()">ℹ</button>
+                <button class="btn" onclick="checkResolution()">Check Size</button>
+                <button class="btn" id="light-mode-btn" onclick="toggleLightMode()">⏸ Pause Background</button>
+            </div>
+        </div>
+
+        <div class="sidebar" id="sidebar">
+            <div class="load-m3u">
+                <input type="text" id="m3u-url" placeholder="M3U URL" value="https://iptv-org.github.io/iptv/index.m3u">
+                <button class="btn" onclick="loadM3U()" style="width: 100%;">Load</button>
+                <div id="res-buttons" style="display: none; gap: 5px; margin-top: 5px;">
+                    <button class="btn" onclick="updateResolutions(100)" style="flex: 1; font-size: 11px;">Update Res
+                        100</button>
+                    <button class="btn" onclick="updateResolutions(1000)" style="flex: 1; font-size: 11px;">Update Res
+                        1000</button>
+                </div>
+                <div id="stats" style="margin-top: 10px; font-size: 12px; color: #888;"></div>
+            </div>
+            <div class="search">
+                <input type="text" id="search" placeholder="Search channels..." oninput="filterChannels()">
+            </div>
+            <div class="tabs">
+                <button class="tab active" onclick="switchTab('all')">All</button>
+                <button class="tab" onclick="switchTab('favorites')">Favorites</button>
+                <button class="tab" onclick="switchTab('dead')">Dead</button>
+            </div>
+            <div style="padding: 10px; border-bottom: 1px solid #333; display: flex; gap: 5px;">
+                <select id="category-filter" onchange="filterChannels()"
+                    style="flex: 1; padding: 5px; background: #2a2a2a; color: #fff; border: none; border-radius: 3px;">
+                    <option value="">All Categories</option>
+                </select>
+                <select id="language-filter" onchange="filterChannels()"
+                    style="flex: 1; padding: 5px; background: #2a2a2a; color: #fff; border: none; border-radius: 3px;">
+                    <option value="">All Languages</option>
+                </select>
+            </div>
+            <div class="channels" id="channels"></div>
+        </div>
+    </div>
+
+    <script>
+        let channels = [];
+        let favorites = new Set();
+        let deadChannels = [];
+        let currentChannel = null;
+        let currentTab = 'all';
+        let currentFiltered = [];
+        let renderedCount = 0;
+        let hls = null;
+        let lightMode = true;
+        let statsInterval = null;
+
+        async function loadM3U() {
+            const url = document.getElementById('m3u-url').value;
+            const res = await fetch('/load_m3u', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ url })
+            });
+            const data = await res.json();
+            if (data.success) {
+                await loadChannels();
+                updateStats();
+            }
+        }
+
+        async function updateMetadata(batchSize) {
+            const statsDiv = document.getElementById('stats');
+            statsDiv.innerHTML = 'Updating metadata...';
+
+            const res = await fetch('/run_metadata_update', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ batch_size: batchSize })
+            });
+            const data = await res.json();
+
+            if (data.success) {
+                console.log(data.output);
+                await loadChannels();
+                await updateStats();
+                alert('Metadata update complete! Check console for details.');
+            } else {
+                alert('Update failed: ' + data.error);
+            }
+        }
+
+        async function loadChannels() {
+            const res = await fetch('/channels');  // Load all channels
+            channels = await res.json();
+            populateFilters();
+            renderChannels();
+        }
+
+        async function loadFavorites() {
+            const res = await fetch('/favorites');
+            favorites = new Set(await res.json());
+        }
+
+        async function loadDeadChannels() {
+            const res = await fetch('/dead_channels');
+            deadChannels = await res.json();
+        }
+
+        async function updateResolutions(batchSize) {
+            const statsDiv = document.getElementById('stats');
+            statsDiv.innerHTML = 'Checking resolutions...';
+
+            // Get channels needing resolution
+            const res = await fetch(`/channels_needing_resolution?limit=${batchSize}`);
+            const needingRes = await res.json();
+
+            if (needingRes.length === 0) {
+                alert('No channels need resolution updates!');
+                updateStats();
+                return;
+            }
+
+            let updated = 0;
+            for (const ch of needingRes) {
+                // Load video temporarily to check resolution
+                const video = document.createElement('video');
+                video.muted = true;
+                video.src = ch.url;
+
+                await new Promise((resolve) => {
+                    video.onloadedmetadata = async () => {
+                        const width = video.videoWidth;
+                        const height = video.videoHeight;
+                        const res = width && height ? `${width}x${height}` : 'N/A';
+
+                        await fetch('/update_resolution', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ url: ch.url, resolution: res })
+                        });
+
+                        updated++;
+                        statsDiv.innerHTML = `Updated ${updated}/${needingRes.length}...`;
+                        video.remove();
+                        resolve();
+                    };
+
+                    video.onerror = () => {
+                        video.remove();
+                        resolve();
+                    };
+
+                    setTimeout(() => {
+                        video.remove();
+                        resolve();
+                    }, 5000);
+                });
+            }
+
+            await loadChannels();
+            await updateStats();
+            alert(`Updated ${updated} channel resolutions!`);
+        }
+
+        function populateFilters() {
+            const categories = new Set();
+            const languages = new Set();
+
+            channels.forEach(ch => {
+                if (ch.category) categories.add(ch.category);
+                if (ch.language) languages.add(ch.language);
+            });
+
+            const catSelect = document.getElementById('category-filter');
+            const langSelect = document.getElementById('language-filter');
+
+            catSelect.innerHTML = '<option value="">All Categories</option>' +
+                Array.from(categories).sort().map(c => `<option value="${c}">${c}</option>`).join('');
+
+            langSelect.innerHTML = '<option value="">All Languages</option>' +
+                Array.from(languages).sort().map(l => `<option value="${l}">${l}</option>`).join('');
+        }
+
+        async function updateStats() {
+            const res = await fetch('/stats');
+            const stats = await res.json();
+            document.getElementById('stats').innerHTML = `
+                Total: ${stats.total} | Online: ${stats.online} | 
+                Offline: ${stats.offline} | Checking: ${stats.unchecked}
+            `;
+        }
+
+        function renderChannels() {
+            const search = document.getElementById('search').value.toLowerCase();
+            const categoryFilter = document.getElementById('category-filter').value;
+            const languageFilter = document.getElementById('language-filter').value;
+
+            if (currentTab === 'all') {
+                currentFiltered = channels.filter(ch =>
+                    ch.name.toLowerCase().includes(search) &&
+                    (!categoryFilter || ch.category === categoryFilter) &&
+                    (!languageFilter || ch.language === languageFilter)
+                );
+            } else if (currentTab === 'favorites') {
+                currentFiltered = channels.filter(ch =>
+                    favorites.has(ch.url) &&
+                    ch.name.toLowerCase().includes(search) &&
+                    (!categoryFilter || ch.category === categoryFilter) &&
+                    (!languageFilter || ch.language === languageFilter)
+                );
+            } else if (currentTab === 'dead') {
+                currentFiltered = deadChannels.filter(ch =>
+                    ch.name.toLowerCase().includes(search) &&
+                    (!categoryFilter || ch.category === categoryFilter) &&
+                    (!languageFilter || ch.language === languageFilter)
+                );
+            }
+
+            const container = document.getElementById('channels');
+            container.innerHTML = '';
+            renderedCount = 0;
+            appendChannels();
+        }
+
+        function appendChannels() {
+            if (renderedCount >= currentFiltered.length) return;
+
+            const toRender = currentFiltered.slice(renderedCount, renderedCount + 50);
+            const container = document.getElementById('channels');
+
+            const html = toRender.map(ch => {
+                const statusColor = ch.status === 'online' ? '#0f0' :
+                    ch.status === 'offline' ? '#f00' : '#888';
+                return `
+                    <div class="channel ${currentChannel?.url === ch.url ? 'active' : ''}" onclick='playChannel(${JSON.stringify(ch)})'>
+                        ${ch.logo ? `<img src="${ch.logo}" onerror="this.style.display='none'">` : ''}
+                        <div class="channel-info">
+                            <div class="channel-name">${ch.name}</div>
+                            <div class="channel-res" style="color: ${statusColor}">
+                                ${ch.resolution} | ${ch.status}
+                            </div>
+                        </div>
+                        <button class="fav-btn ${favorites.has(ch.url) ? 'active' : ''}" onclick="toggleFavorite('${ch.url}', event)">★</button>
+                    </div>
+                `;
+            }).join('');
+
+            container.insertAdjacentHTML('beforeend', html);
+            renderedCount += toRender.length;
+        }
+
+        function filterChannels() {
+            renderChannels();
+        }
+
+        async function switchTab(tab) {
+            currentTab = tab;
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            event.target.classList.add('active');
+
+            if (tab === 'dead') {
+                await loadDeadChannels();
+            }
+
+            renderChannels();
+        }
+
+        async function toggleFavorite(url, e) {
+            e.stopPropagation();
+            await fetch('/toggle_favorite', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ url })
+            });
+            await loadFavorites();
+            renderChannels();
+        }
+
+        async function markChannelDead(url) {
+            await fetch('/mark_dead', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ url })
+            });
+            // Update local state so it immediately reflects
+            const ch = channels.find(c => c.url === url);
+            if (ch) {
+                ch.status = 'offline';
+                if (!deadChannels.find(d => d.url === url)) {
+                    deadChannels.push(ch);
+                }
+            }
+            renderChannels();
+        }
+
+        function playChannel(channel) {
+            currentChannel = channel;
+            const video = document.getElementById('video');
+            const loader = document.getElementById('loader');
+
+            // Only show loader in normal mode
+            if (!lightMode) {
+                loader.classList.remove('hidden');
+                loader.style.display = 'block';
+            }
+
+            if (hls) {
+                hls.destroy();
+            }
+
+            video.onerror = () => {
+                if (!lightMode) {
+                    loader.classList.add('hidden');
+                    loader.style.display = 'none';
+                }
+                if (currentChannel && currentChannel.url === video.src) {
+                    console.log("Stream failed to load manually, marking dead:", currentChannel.url);
+                    markChannelDead(currentChannel.url);
+                }
+            };
+
+            hls = null; // reset hls instance before creating new one if applicable
+
+            const playPromiseHandler = (playPromise) => {
+                if (playPromise !== undefined) {
+                    playPromise.then(() => {
+                        if (!lightMode) {
+                            loader.classList.add('hidden');
+                            loader.style.display = 'none';
+                        }
+                    }).catch(error => {
+                        // AbortError is common when switching channels fast. Only mark dead on actual media errors.
+                        if (error.name !== 'AbortError') {
+                            console.error("Playback failed:", error);
+                        }
+                    });
+                }
+            };
+
+            if (channel.url.includes('.m3u8')) {
+                if (Hls.isSupported()) {
+                    hls = new Hls();
+                    hls.loadSource(channel.url);
+                    hls.attachMedia(video);
+
+                    hls.on(Hls.Events.ERROR, function (event, data) {
+                        if (data.fatal) {
+                            switch (data.type) {
+                                case Hls.ErrorTypes.NETWORK_ERROR:
+                                case Hls.ErrorTypes.MEDIA_ERROR:
+                                    console.log("fatal network/media error encountered, try to recover or mark dead");
+                                    hls.destroy();
+                                    if (!lightMode) {
+                                        loader.classList.add('hidden');
+                                        loader.style.display = 'none';
+                                    }
+                                    markChannelDead(channel.url);
+                                    break;
+                                default:
+                                    hls.destroy();
+                                    break;
+                            }
+                        }
+                    });
+
+                    hls.on(Hls.Events.MANIFEST_PARSED, () => {
+                        playPromiseHandler(video.play());
+                    });
+                } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                    video.src = channel.url;
+                    playPromiseHandler(video.play());
+                }
+            } else {
+                video.src = channel.url;
+                playPromiseHandler(video.play());
+            }
+
+            renderChannels();
+            updateInfo();
+        }
+
+        async function checkResolution() {
+            if (!currentChannel) return;
+            const video = document.getElementById('video');
+            const width = video.videoWidth;
+            const height = video.videoHeight;
+            const res = width && height ? `${width}x${height}` : 'N/A';
+
+            await fetch('/update_resolution', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ url: currentChannel.url, resolution: res })
+            });
+
+            currentChannel.resolution = res;
+            await loadChannels();
+            renderChannels();
+        }
+
+        function togglePause() {
+            const video = document.getElementById('video');
+            const btn = document.getElementById('pause-btn');
+            if (video.paused) {
+                video.play();
+                btn.textContent = '⏸';
+            } else {
+                video.pause();
+                btn.textContent = '▶';
+            }
+        }
+
+        function toggleSidebar() {
+            document.getElementById('sidebar').classList.toggle('hidden');
+        }
+
+        function toggleFullscreen() {
+            const container = document.querySelector('.video-container');
+            if (!document.fullscreenElement) {
+                container.requestFullscreen();
+            } else {
+                document.exitFullscreen();
+            }
+        }
+
+        function toggleInfo() {
+            document.getElementById('info').classList.toggle('hidden');
+        }
+
+        async function toggleLightMode() {
+            const res = await fetch('/toggle_light_mode', { method: 'POST' });
+            const data = await res.json();
+            lightMode = data.light_mode;
+
+            const btn = document.getElementById('light-mode-btn');
+            const loader = document.getElementById('loader');
+
+            if (lightMode) {
+                btn.textContent = '▶️ Resume Background';
+                btn.style.background = '#ffa500';
+                loader.classList.add('hidden');
+                loader.style.display = 'none';
+                document.getElementById('res-buttons').style.display = 'none';
+                // Stop stats polling
+                if (statsInterval) {
+                    clearInterval(statsInterval);
+                    statsInterval = null;
+                }
+            } else {
+                btn.textContent = '⏸ Pause Background';
+                btn.style.background = '#fff';
+                document.getElementById('res-buttons').style.display = 'flex';
+                // Resume stats polling
+                updateStats();
+                statsInterval = setInterval(updateStats, 5000);
+            }
+        }
+
+        function updateInfo() {
+            if (!currentChannel) return;
+            document.getElementById('info-content').innerHTML = `
+                <strong>${currentChannel.name}</strong><br>
+                Group: ${currentChannel.group_name || 'N/A'}<br>
+                Category: ${currentChannel.category || 'N/A'}<br>
+                Language: ${currentChannel.language || 'N/A'}<br>
+                Country: ${currentChannel.country || 'N/A'}<br>
+                Resolution: ${currentChannel.resolution}<br>
+                Status: ${currentChannel.status}<br>
+                Checks: ${currentChannel.check_count} | Fails: ${currentChannel.fail_count}
+            `;
+        }
+
+        window.onload = async () => {
+            // Check current mode
+            const modeRes = await fetch('/mode');
+            const modeData = await modeRes.json();
+            lightMode = modeData.light_mode;
+
+            await loadFavorites();
+            await loadChannels();  // Load channels on page load
+            updateStats();
+            statsInterval = setInterval(updateStats, 5000);  // Only update stats, not channels
+
+            // Update button state if in light mode
+            if (lightMode) {
+                const btn = document.getElementById('light-mode-btn');
+                btn.textContent = '▶️ Resume Background';
+                btn.style.background = '#ffa500';
+                const loader = document.getElementById('loader');
+                loader.classList.add('hidden');
+                loader.style.display = 'none';
+                document.getElementById('res-buttons').style.display = 'none';
+                if (statsInterval) {
+                    clearInterval(statsInterval);
+                    statsInterval = null;
+                }
+            } else {
+                document.getElementById('res-buttons').style.display = 'flex';
+            }
+
+            // Add scroll listener for infinite loading
+            document.getElementById('channels').addEventListener('scroll', function (e) {
+                if (this.scrollTop + this.clientHeight >= this.scrollHeight - 200) {
+                    appendChannels();
+                }
+            });
+        };
+    </script>
+</body>
+
+</html>
